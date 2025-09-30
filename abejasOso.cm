@@ -1,42 +1,43 @@
-const int tamTarro = 5;
-const int NABEJAS = 3;
-const int CICLOS = 10;
-
-int miel = 0;
-int osoTermino = 0; // indicador de que el oso terminó
+const int tamTarro = 5;     // capacidad máxima del tarro
+const int NABEJAS = 3;      // cantidad de abejas
+const int CICLOS = 10;      // cantidad de veces que el oso comerá miel
+int miel = 0;               // cantidad actual de miel en el tarro
 
 // semáforos
-semaphore semTarro = 1;
-semaphore semVacio = tamTarro;
-semaphore semOso = 0;
-semaphore semProduccion = 1; // nueva exclusión para que una abeja a la vez produzca
+semaphore semTarro = 1;         // exclusión mutua para acceder al tarro
+semaphore semVacio = tamTarro;  // controla el espacio libre en el tarro
+semaphore semOso = 0;           // para despertar al oso cuando el tarro está lleno
+semaphore semProduccion = 1;    // exclusión para que solo una abeja produzca a la vez
+
+// bandera de finalización (0 = el oso sigue, 1 = el oso terminó sus ciclos)
+int terminado = 0;
 
 void abeja(int ID) {
-    int j;
-    while (osoTermino == 0) {  // abejas producen mientras el oso no terminó
-        wait(semVacio);
-        wait(semTarro);
+    while (1) {
+        wait(semVacio);  // espera espacio libre en el tarro
 
-        // chequear si el oso terminó mientras esperaba
-        if (osoTermino == 1) {
-            signal(semTarro);
+        // si el oso ya terminó, devolver permiso y salir
+        if (terminado == 1) {
             signal(semVacio);
             break;
         }
 
-        // sección crítica para producción
-        wait(semProduccion);
-        if (miel < tamTarro) {  // evitar que se cuelen varias abejas
-            miel = miel + 1;
-            cout << "Abeja " << ID << " puso una porcion. Tarro = " << miel << "/" << tamTarro << endl;
+        wait(semTarro);       // entrar a la sección crítica del tarro
+        wait(semProduccion);  // asegurar que solo una abeja produzca
 
+        if (miel < tamTarro) {
+            miel = miel + 1;
+            cout << "Abeja " << ID << " puso una porcion. Tarro = "
+                 << miel << "/" << tamTarro << endl;
+
+            // si se llenó el tarro, despertar al oso
             if (miel == tamTarro) {
                 cout << "Abeja " << ID << " lleno el tarro y despierta al oso!" << endl;
                 signal(semOso);
             }
         }
-        signal(semProduccion);
 
+        signal(semProduccion);
         signal(semTarro);
     }
 }
@@ -44,17 +45,21 @@ void abeja(int ID) {
 void oso() {
     int k, j;
     k = 0;
-    while (k < CICLOS) {  // oso hace CICLOS veces
-        wait(semOso);       // espera que el tarro esté lleno
-        wait(semTarro);     // acceso exclusivo al tarro
+    while (k < CICLOS) {
+        wait(semOso);    // espera que las abejas llenen el tarro
+        wait(semTarro);  // entra a la sección crítica
 
         cout << "Oso se despierta y se come toda la miel! (antes: " << miel << ")" << endl;
-        miel = 0;
+        miel = 0;  // vacía el tarro
 
-        j = 0;
-        while (j < tamTarro) {  // liberar espacio en el tarro
-            signal(semVacio);
-            j = j + 1;
+        // liberar espacio nuevamente para las abejas,
+        // excepto en el último ciclo (no hace falta)
+        if (k < CICLOS - 1) {
+            j = 0;
+            while (j < tamTarro) {
+                signal(semVacio);
+                j = j + 1;
+            }
         }
 
         signal(semTarro);
@@ -62,21 +67,21 @@ void oso() {
         k = k + 1;
     }
 
-    // señalamos a las abejas que el oso terminó
-    osoTermino = 1;
+    // cuando termina sus ciclos, avisa a las abejas
+    terminado = 1;
 
-    // liberar semáforos para que abejas no queden bloqueadas
-    wait(semTarro);
+    // despierta a las abejas que puedan estar bloqueadas en semVacio
     j = 0;
-    while (j < tamTarro) {
+    while (j < NABEJAS) {
         signal(semVacio);
         j = j + 1;
     }
-    signal(semTarro);
+
+    cout << "Oso termino sus " << CICLOS << " ciclos. Fin del programa." << endl;
 }
 
 void main() {
-    cobegin {
+    cobegin {  // ejecución concurrente de hilos/procesos
         abeja(1);
         abeja(2);
         abeja(3);
