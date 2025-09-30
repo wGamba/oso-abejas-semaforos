@@ -1,0 +1,85 @@
+const int tamTarro = 5;
+const int NABEJAS = 3;
+const int CICLOS = 10;
+
+int miel = 0;
+int osoTermino = 0; // indicador de que el oso terminó
+
+// semáforos
+semaphore semTarro = 1;
+semaphore semVacio = tamTarro;
+semaphore semOso = 0;
+semaphore semProduccion = 1; // nueva exclusión para que una abeja a la vez produzca
+
+void abeja(int ID) {
+    int j;
+    while (osoTermino == 0) {  // abejas producen mientras el oso no terminó
+        wait(semVacio);
+        wait(semTarro);
+
+        // chequear si el oso terminó mientras esperaba
+        if (osoTermino == 1) {
+            signal(semTarro);
+            signal(semVacio);
+            break;
+        }
+
+        // sección crítica para producción
+        wait(semProduccion);
+        if (miel < tamTarro) {  // evitar que se cuelen varias abejas
+            miel = miel + 1;
+            cout << "Abeja " << ID << " puso una porcion. Tarro = " << miel << "/" << tamTarro << endl;
+
+            if (miel == tamTarro) {
+                cout << "Abeja " << ID << " lleno el tarro y despierta al oso!" << endl;
+                signal(semOso);
+            }
+        }
+        signal(semProduccion);
+
+        signal(semTarro);
+    }
+}
+
+void oso() {
+    int k, j;
+    k = 0;
+    while (k < CICLOS) {  // oso hace CICLOS veces
+        wait(semOso);       // espera que el tarro esté lleno
+        wait(semTarro);     // acceso exclusivo al tarro
+
+        cout << "Oso se despierta y se come toda la miel! (antes: " << miel << ")" << endl;
+        miel = 0;
+
+        j = 0;
+        while (j < tamTarro) {  // liberar espacio en el tarro
+            signal(semVacio);
+            j = j + 1;
+        }
+
+        signal(semTarro);
+        cout << "Oso vuelve a dormir..." << endl;
+        k = k + 1;
+    }
+
+    // señalamos a las abejas que el oso terminó
+    osoTermino = 1;
+
+    // liberar semáforos para que abejas no queden bloqueadas
+    wait(semTarro);
+    j = 0;
+    while (j < tamTarro) {
+        signal(semVacio);
+        j = j + 1;
+    }
+    signal(semTarro);
+}
+
+void main() {
+    cobegin {
+        abeja(1);
+        abeja(2);
+        abeja(3);
+        oso();
+    }
+}
