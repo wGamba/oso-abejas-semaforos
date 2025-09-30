@@ -38,9 +38,19 @@ El programa utiliza **únicamente semáforos**, no monitores.
    - Garantiza que las abejas entren de una en una a la **sección crítica de producción**.  
    - Evita condiciones de carrera cuando varias abejas intentan poner miel casi al mismo tiempo.  
 
-5. **`semFin` (nuevo)**
-   - Señal que indica a las abejas que el oso **terminó sus ciclos**.  
-   - Usado para evitar que las abejas queden bloqueadas esperando `semVacio` cuando ya no habrá más liberaciones.  
+---
+
+## Mecanismo de finalización
+
+- Se usa una **bandera entera `terminado`** para indicar cuando el oso ya completó todos sus ciclos.  
+- Al finalizar, el oso:  
+  - Cambia `terminado = 1`.  
+  - Libera `semVacio` tantas veces como abejas (`NABEJAS`) para que ninguna quede bloqueada.  
+- Cada abeja:  
+  - Antes de producir, revisa si `terminado == 1`.  
+  - Si es así, devuelve el semáforo y termina su ejecución ordenadamente.  
+
+De este modo, se evita que queden hilos bloqueados al terminar la simulación.
 
 ---
 
@@ -48,11 +58,11 @@ El programa utiliza **únicamente semáforos**, no monitores.
 
 - **Abejas**  
   1. Esperan a que haya espacio (`wait(semVacio)`).  
-  2. Entran en la sección crítica (`wait(semTarro)` y `wait(semProduccion)`).  
-  3. Añaden una porción al tarro.  
-  4. Si el tarro llega a `M`, despiertan al oso (`signal(semOso)`).  
-  5. Salen de la sección crítica (`signal(semProduccion)` y `signal(semTarro)`).  
-  6. Si reciben la señal de `semFin`, **terminan su ejecución ordenadamente**.  
+  2. Verifican si el oso terminó (`terminado == 1`). Si sí, devuelven y salen.  
+  3. Entran en la sección crítica (`wait(semTarro)` y `wait(semProduccion)`).  
+  4. Añaden una porción al tarro.  
+  5. Si el tarro llega a `M`, despiertan al oso (`signal(semOso)`).  
+  6. Salen de la sección crítica (`signal(semProduccion)` y `signal(semTarro)`).  
 
 - **Oso**  
   1. Permanece dormido hasta que `semOso` lo despierte.  
@@ -60,7 +70,9 @@ El programa utiliza **únicamente semáforos**, no monitores.
   3. Se come toda la miel y lo vacía.  
   4. Vuelve a liberar los espacios (`signal(semVacio)` `M` veces).  
   5. Se duerme nuevamente hasta el siguiente llenado.  
-  6. Cuando completa sus `CICLOS`, emite la señal `semFin` para que las abejas terminen.  
+  6. Cuando completa sus `CICLOS`:  
+     - Marca `terminado = 1`.  
+     - Libera `semVacio` para desbloquear a las abejas pendientes.  
 
 ---
 
@@ -70,10 +82,9 @@ El programa utiliza **únicamente semáforos**, no monitores.
 - Las abejas seguían ejecutando en un ciclo infinito y quedaban bloqueadas en `wait(semVacio)` → **deadlock**.  
 
 - **Solución implementada**:  
-  - Se agregó el semáforo `semFin`.  
-  - El oso lo activa al finalizar todos sus ciclos.  
-  - Cada abeja verifica este semáforo antes de intentar producir.  
-  - Si detectan la señal, **salen del ciclo infinito** y finalizan correctamente.  
+  - Se agregó la **bandera `terminado`**.  
+  - El oso, al terminar, cambia la bandera y libera `semVacio` para que las abejas pendientes se desbloqueen.  
+  - Cada abeja revisa `terminado` y, si es 1, finaliza su ejecución.  
 
 De este modo, el programa termina de forma **ordenada**, sin procesos bloqueados.  
 
@@ -88,4 +99,4 @@ De este modo, el programa termina de forma **ordenada**, sin procesos bloqueados
   - El oso solo se despierta cuando el tarro está lleno.  
   - Las abejas esperan si el tarro está lleno.  
   - No se producen condiciones de carrera ni inconsistencias en el conteo de miel.  
-  - Al finalizar los ciclos, se evita el deadlock mediante `semFin`.
+  - Al finalizar los ciclos, se evita el deadlock mediante la bandera `terminado` y la liberación de `semVacio`.  
