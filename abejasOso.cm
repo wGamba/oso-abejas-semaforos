@@ -1,4 +1,64 @@
-const int tamTarro = 5;     // capacidad máxima del tarro
+
+const int tamTarro = 8;   // capacidad del tarro
+const int CICLOS   = 15;   // cantidad de veces que cada oso comer� miel
+
+int miel = 0;                // cantidad actual de miel en el tarro
+int numAbejas = 0;           // contador de abejas activas
+int numOsos = 0;             // contador de osos activos
+int ososTerminados = 0;      // cuantos osos ya terminaron
+int terminado = 0;           // bandera de cierre global
+
+// ---------- Sem�foros -----------
+semaphore semTarro       = 1;            // exclusión mutua sobre el tarro
+semaphore semVacio       = tamTarro;     // espacios libres en el tarro
+semaphore semOso         = 0;            // despierta a osos
+semaphore semProduccion  = 1;            // 1 abeja produce a la vez
+semaphore semContador    = 1;            // protege numAbejas/numOsos/ososTerminados
+semaphore semControlOso  = 1;            // solo 1 oso come a la vez
+semaphore semAbejasListas = 0;           // se abre cuando hay ?1 abeja
+
+// --------- Abejas -----------
+void abeja(int ID) {
+    int k, totalAbejas; 
+    int eraCero;
+    int hayOsos;
+
+    if (tamTarro == 0) {
+        cout << "NO HAY TARRO" << endl;
+        return;
+    }
+
+    // Registro de abeja y apertura del portón si es la primera
+    wait(semContador);
+    eraCero = (numAbejas == 0);
+    numAbejas = numAbejas + 1;
+    signal(semContador);
+
+    if (eraCero == 1) {
+        // abrir: a partir de ahora los osos pueden comenzar
+        signal(semAbejasListas);
+    }
+
+    while (1) {
+        wait(semVacio);                 // espera espacio libre
+
+        if (terminado == 1) {           // cierre global
+            signal(semVacio);
+            break;
+        }
+
+        wait(semTarro);	
+        wait(semProduccion);
+
+        if (miel < tamTarro) {
+            miel = miel + 1;
+            cout << "Abeja " << ID << " puso una porcion. Tarro = " << miel << "/" << tamTarro << endl;
+
+            if (miel == tamTarro) {
+                // tarro lleno: si hay osos, despertar; si no, cierre limpio
+                wait(semContador);
+                hayOsos = (numOsos > 0);
+                signal(semContador);const int tamTarro = 5;     // capacidad máxima del tarro
 const int NABEJAS = 3;      // cantidad de abejas
 const int CICLOS = 10;      // cantidad de veces que el oso comerá miel
 int miel = 0;               // cantidad actual de miel en el tarro
@@ -64,27 +124,131 @@ void oso() {
 
         signal(semTarro);
         cout << "Oso vuelve a dormir..." << endl;
+
+
+                if (hayOsos == 0) {
+                    cout << "Abeja " << ID << " lleno el tarro pero no hay osos!" << endl;
+
+                    terminado = 1;
+
+                    // despertar abejas que estan bloqueadas por espacio
+                    wait(semContador);
+                    totalAbejas = numAbejas;
+                    signal(semContador);
+
+                    k = 0;
+                    while (k < totalAbejas) {
+                        signal(semVacio);
+                        k = k + 1;
+                    }
+
+                    cout << "Las abejas terminan porque no hay osos." << endl;
+                    signal(semProduccion);
+                    signal(semTarro);
+                    break;
+                }
+
+                cout << "Abeja " << ID << " lleno el tarro y despierta al oso!" << endl;
+                signal(semOso);
+            }
+        }
+
+        signal(semProduccion);
+        signal(semTarro);
+    }
+}
+
+// ------------ Osos --------------
+void oso(int ID) {
+    int k, j, t, totalAbejas, totalOsos, finishedOsos;
+
+    if (tamTarro == 0) {
+        cout << "NO HAY TARRO" << endl;
+        return;
+    }
+	
+    // registro del oso
+    wait(semContador);
+    numOsos = numOsos + 1;
+    signal(semContador);
+
+    // Esperar a que exista al menos 1 abeja registrada
+    wait(semAbejasListas);
+    signal(semAbejasListas);  // abierto
+
+    k = 0;
+    while (k < CICLOS) {
+        if (terminado == 1) break;
+        wait(semOso);            // espera tarro lleno
+        wait(semControlOso);     // solo 1 oso consume a la vez
+        wait(semTarro);          // entra a SC del tarro
+
+        if (terminado == 1) {
+            signal(semTarro);
+            signal(semControlOso);
+            break;
+        }
+
+        cout << "Oso " << ID << " se despierta y se come toda la miel! (antes: " << miel << ")" << endl;
+
+        miel = 0;
+
+        // devolver SIEMPRE todos los espacios tras comer
+        j = 0;
+        while (j < tamTarro) {
+            signal(semVacio);
+            j = j + 1;
+        }
+
+	cout << "Oso " << ID << " vuelve a dormir..." << endl;
+        signal(semTarro);
+  
+        signal(semControlOso);
+
         k = k + 1;
     }
 
-    // cuando termina sus ciclos, avisa a las abejas
-    terminado = 1;
+    // este oso termin� sus ciclos (o sali� por cierre)
+    wait(semContador);
+    ososTerminados = ososTerminados + 1;
+    finishedOsos   = ososTerminados;
+    totalOsos      = numOsos;
+    signal(semContador);
 
-    // despierta a las abejas que puedan estar bloqueadas en semVacio
-    j = 0;
-    while (j < NABEJAS) {
-        signal(semVacio);
-        j = j + 1;
+    if (finishedOsos == totalOsos) {
+        terminado = 1;
+
+        // Despertar abejas que a�n esperen por espacio
+        wait(semContador);
+        totalAbejas = numAbejas;
+        signal(semContador);
+
+        t = 0;
+        while (t < totalAbejas) {
+            signal(semVacio);
+            t = t + 1;
+        }
+
+        t = 0;
+        while (t < totalOsos) {
+            signal(semOso);
+            t = t + 1;
+        }
+
+        cout << "Todos los osos terminaron sus " << CICLOS << " ciclos. Fin del programa." << endl;
     }
 
-    cout << "Oso termino sus " << CICLOS << " ciclos. Fin del programa." << endl;
+    cout << "Oso " << ID << " termino sus " << CICLOS << " ciclos." << endl;
 }
 
+// ------------ Main --------------
 void main() {
-    cobegin {  // ejecución concurrente de hilos/procesos
+    cobegin {
         abeja(1);
         abeja(2);
-        abeja(3);
-        oso();
+        //abeja(3);
+        //abeja(4);
+        oso(1);
+	//oso(2);
     }
 }
